@@ -20,9 +20,24 @@
     </ix:resources>
   </ix:header>
   <div>
-    <ix:nonNumeric name="tse-ed-t:SomeText" contextRef="ctx1"
-                   continuationId="cont1">前半テキスト</ix:nonNumeric>
-    <ix:continuation id="cont1">後半テキスト</ix:continuation>
+    <!-- Simple continuation: nonNumeric -> continuation -->
+    <ix:nonNumeric name="tse-ed-t:SimpleText" contextRef="ctx1"
+                   continuedAt="cont1">Part1</ix:nonNumeric>
+    <ix:continuation id="cont1">Part2</ix:continuation>
+
+    <!-- Chain continuation: nonNumeric -> cont -> cont -->
+    <ix:nonNumeric name="tse-ed-t:ChainText" contextRef="ctx1"
+                   continuedAt="chain1">Alpha</ix:nonNumeric>
+    <ix:continuation id="chain1" continuedAt="chain2">Beta</ix:continuation>
+    <ix:continuation id="chain2">Gamma</ix:continuation>
+
+    <!-- No continuation: plain nonNumeric -->
+    <ix:nonNumeric name="tse-ed-t:PlainText" contextRef="ctx1">NoContinuation</ix:nonNumeric>
+
+    <!-- Continuation with HTML child elements -->
+    <ix:nonNumeric name="tse-ed-t:HtmlText" contextRef="ctx1"
+                   continuedAt="htmlcont1">Before<b>bold</b></ix:nonNumeric>
+    <ix:continuation id="htmlcont1">After<i>italic</i></ix:continuation>
   </div>
 </body>
 </html>

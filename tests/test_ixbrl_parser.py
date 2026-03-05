@@ -107,10 +107,52 @@ class TestParseIxbrlFacts:
         with pytest.raises(XbrlParseError):
             parse_ixbrl_facts(data)
 
-    def test_continuation_warning(self):
+    def test_continuation_simple(self):
+        """continuedAt で分割されたテキストが連結される。"""
         data = (FIXTURES / "continuation.htm").read_bytes()
-        with pytest.warns(XbrlWarning):
-            parse_ixbrl_facts(data)
+        result = parse_ixbrl_facts(data)
+        facts_by_name = {f.local_name: f for f in result.facts}
+
+        assert facts_by_name["SimpleText"].value_raw == "Part1Part2"
+
+    def test_continuation_chain(self):
+        """continuation のチェーン（3要素）が全て連結される。"""
+        data = (FIXTURES / "continuation.htm").read_bytes()
+        result = parse_ixbrl_facts(data)
+        facts_by_name = {f.local_name: f for f in result.facts}
+
+        assert facts_by_name["ChainText"].value_raw == "AlphaBetaGamma"
+
+    def test_continuation_plain_unaffected(self):
+        """continuedAt のない nonNumeric は影響を受けない。"""
+        data = (FIXTURES / "continuation.htm").read_bytes()
+        result = parse_ixbrl_facts(data)
+        facts_by_name = {f.local_name: f for f in result.facts}
+
+        assert facts_by_name["PlainText"].value_raw == "NoContinuation"
+
+    def test_continuation_with_html(self):
+        """continuation 内に HTML 子要素がある場合 inner_xml が連結される。"""
+        data = (FIXTURES / "continuation.htm").read_bytes()
+        result = parse_ixbrl_facts(data)
+        facts_by_name = {f.local_name: f for f in result.facts}
+
+        fact = facts_by_name["HtmlText"]
+        assert "bold" in fact.value_raw
+        assert "italic" in fact.value_raw
+        assert fact.value_inner_xml is not None
+        assert "<b>" in fact.value_inner_xml or "<b" in fact.value_inner_xml
+
+    def test_continuation_circular_warns(self):
+        """循環参照の continuation は警告を出し、循環前までのテキストを返す。"""
+        data = (FIXTURES / "continuation_circular.htm").read_bytes()
+        with pytest.warns(XbrlWarning, match="circular"):
+            result = parse_ixbrl_facts(data)
+        facts_by_name = {f.local_name: f for f in result.facts}
+        # Start + Middle + End まで取得し、循環で停止
+        assert "Start" in facts_by_name["CircularText"].value_raw
+        assert "Middle" in facts_by_name["CircularText"].value_raw
+        assert "End" in facts_by_name["CircularText"].value_raw
 
     def test_schema_refs(self):
         data = (FIXTURES / "simple_numeric.htm").read_bytes()

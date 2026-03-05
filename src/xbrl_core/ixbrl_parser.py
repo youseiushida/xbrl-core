@@ -8,6 +8,7 @@ iXBRL（XHTML 埋め込み XBRL）文書を受け取り、``ix:nonFraction`` / `
 
 from __future__ import annotations
 
+import logging
 import warnings
 from collections.abc import Sequence
 from dataclasses import replace
@@ -52,6 +53,8 @@ _IX_CONTINUATION_TAG = f"{{{NS_IX}}}continuation"
 _XBRLI_CONTEXT_TAG = f"{{{NS_XBRLI}}}context"
 _XBRLI_UNIT_TAG = f"{{{NS_XBRLI}}}unit"
 _LINK_SCHEMAREF_TAG = f"{{{NS_LINK}}}schemaRef"
+
+logger = logging.getLogger(__name__)
 
 # デフォルトレジストリ（標準フォーマットのみ）
 _DEFAULT_REGISTRY = FormatRegistry()
@@ -182,8 +185,7 @@ def parse_ixbrl_facts(
     root = _parse_xml(cleaned, source_path)
     _validate_ixbrl_root(root, source_path)
 
-    # ix:continuation 検出チェック
-    _warn_if_continuation(root, source_path)
+    continuation_index = _build_continuation_index(root)
 
     contexts, units, schema_refs = _collect_ixbrl_resources(root, source_path, strict)
     context_ids = frozenset(c.context_id for c in contexts if c.context_id is not None)
@@ -196,6 +198,7 @@ def parse_ixbrl_facts(
         context_ids=context_ids,
         unit_ids=unit_ids,
         registry=registry,
+        continuation_index=continuation_index,
     )
 
     return ParsedXBRL(
@@ -290,24 +293,161 @@ def _validate_ixbrl_root(
         )
 
 
-def _warn_if_continuation(
+def _build_continuation_index(
     root: etree._Element,
-    source_path: str | None,
-) -> None:
-    """ix:continuation が存在する場合に警告を発行する。
+) -> dict[str, etree._Element]:
+    """ix:continuation 要素を id でインデックス化する。
 
     Args:
         root: XML のルート要素。
+
+    Returns:
+        id → ix:continuation 要素の辞書。
+    """
+    index: dict[str, etree._Element] = {}
+    for elem in root.iter(_IX_CONTINUATION_TAG):
+        cont_id = elem.get("id")
+        if cont_id is not None:
+            cont_id = cont_id.strip()
+            if cont_id:
+                index[cont_id] = elem
+    return index
+
+
+def _resolve_continuation_text(
+    elem: etree._Element,
+    continuation_index: dict[str, etree._Element],
+    source_path: str | None,
+) -> str:
+    """要素とその continuation チェーン全体のテキストを連結して返す。
+
+    Args:
+        elem: 起点の ix:nonNumeric 要素。
+        continuation_index: id → ix:continuation 要素の辞書。
+        source_path: エラーメッセージ用のソースパス。
+
+    Returns:
+        連結テキスト。
+    """
+    parts: list[str] = ["".join(elem.itertext())]
+    _follow_continuation_chain(elem, continuation_index, parts, source_path)
+    return "".join(parts)
+
+
+def _resolve_continuation_inner_xml(
+    elem: etree._Element,
+    continuation_index: dict[str, etree._Element],
+    source_path: str | None,
+) -> str | None:
+    """要素とその continuation チェーン全体の inner XML を連結して返す。
+
+    Args:
+        elem: 起点の ix:nonNumeric 要素。
+        continuation_index: id → ix:continuation 要素の辞書。
+        source_path: エラーメッセージ用のソースパス。
+
+    Returns:
+        連結 inner XML。子要素がなければ None。
+    """
+    chain = [elem]
+    _collect_continuation_chain(elem, continuation_index, chain, source_path)
+
+    has_element_children = False
+    for e in chain:
+        if any(isinstance(child.tag, str) for child in e):
+            has_element_children = True
+            break
+
+    if not has_element_children:
+        return None
+
+    parts: list[str] = []
+    for e in chain:
+        inner = _extract_inner_xml(e)
+        if inner:
+            parts.append(inner)
+        elif e.text:
+            parts.append(e.text)
+    result = "".join(parts)
+    return result if result else None
+
+
+def _follow_continuation_chain(
+    elem: etree._Element,
+    continuation_index: dict[str, etree._Element],
+    parts: list[str],
+    source_path: str | None,
+) -> None:
+    """continuedAt チェーンを辿りテキストを parts に追加する。
+
+    Args:
+        elem: 現在の要素。
+        continuation_index: id → ix:continuation 要素の辞書。
+        parts: テキスト部品の蓄積リスト。
         source_path: エラーメッセージ用のソースパス。
     """
-    continuation = root.find(f".//{_IX_CONTINUATION_TAG}")
-    if continuation is not None:
-        location = f"{source_path or '(unknown)'}:{continuation.sourceline or '?'}"
-        warnings.warn(
-            f"ix:continuation is not yet supported (found at: {location})",
-            XbrlWarning,
-            stacklevel=3,
-        )
+    visited: set[str] = set()
+    current = elem
+    while True:
+        continued_at = current.get("continuedAt")
+        if continued_at is None:
+            break
+        continued_at = continued_at.strip()
+        if not continued_at:
+            break
+        if continued_at in visited:
+            warnings.warn(
+                f"ix:continuation circular reference detected "
+                f"(id={continued_at!r}): {source_path or '(unknown)'}",
+                XbrlWarning,
+                stacklevel=5,
+            )
+            break
+        visited.add(continued_at)
+        cont_elem = continuation_index.get(continued_at)
+        if cont_elem is None:
+            warnings.warn(
+                f"ix:continuation target not found "
+                f"(continuedAt={continued_at!r}): {source_path or '(unknown)'}",
+                XbrlWarning,
+                stacklevel=5,
+            )
+            break
+        parts.append("".join(cont_elem.itertext()))
+        current = cont_elem
+
+
+def _collect_continuation_chain(
+    elem: etree._Element,
+    continuation_index: dict[str, etree._Element],
+    chain: list[etree._Element],
+    source_path: str | None,
+) -> None:
+    """continuedAt チェーンを辿り要素を chain に追加する。
+
+    Args:
+        elem: 現在の要素。
+        continuation_index: id → ix:continuation 要素の辞書。
+        chain: 要素の蓄積リスト。
+        source_path: エラーメッセージ用のソースパス。
+    """
+    visited: set[str] = set()
+    current = elem
+    while True:
+        continued_at = current.get("continuedAt")
+        if continued_at is None:
+            break
+        continued_at = continued_at.strip()
+        if not continued_at:
+            break
+        if continued_at in visited:
+            break
+        visited.add(continued_at)
+        cont_elem = continuation_index.get(continued_at)
+        if cont_elem is None:
+            break
+        chain.append(cont_elem)
+        current = cont_elem
 
 
 def _collect_ixbrl_resources(
@@ -425,6 +565,7 @@ def _extract_ixbrl_facts(
     context_ids: frozenset[str],
     unit_ids: frozenset[str],
     registry: FormatRegistry,
+    continuation_index: dict[str, etree._Element],
 ) -> tuple[RawFact, ...]:
     """ix:nonFraction / ix:nonNumeric を全走査して Fact を抽出する。
 
@@ -435,6 +576,7 @@ def _extract_ixbrl_facts(
         context_ids: 定義済み context ID の集合。
         unit_ids: 定義済み unit ID の集合。
         registry: フォーマット変換レジストリ。
+        continuation_index: id → ix:continuation 要素の辞書。
 
     Returns:
         RawFact のタプル。
@@ -519,6 +661,7 @@ def _extract_ixbrl_facts(
                 source_path=source_path,
                 strict=strict,
                 registry=registry,
+                continuation_index=continuation_index,
             )
 
         if fact is not None:
@@ -642,6 +785,7 @@ def _process_non_numeric(
     source_path: str | None,
     strict: bool,
     registry: FormatRegistry,
+    continuation_index: dict[str, etree._Element],
 ) -> RawFact | None:
     """ix:nonNumeric 要素を RawFact に変換する。
 
@@ -658,10 +802,13 @@ def _process_non_numeric(
         source_path: ソースパス。
         strict: strict モード。
         registry: フォーマット変換レジストリ。
+        continuation_index: id → ix:continuation 要素の辞書。
 
     Returns:
         RawFact。変換に失敗した場合は None。
     """
+    has_continuation = elem.get("continuedAt") is not None
+
     if is_nil:
         value_raw = None
         value_inner_xml = None
@@ -669,7 +816,12 @@ def _process_non_numeric(
         format_attr = elem.get("format")
         if format_attr is not None:
             # format 付き nonNumeric（日付・真偽値）
-            display_text = "".join(elem.itertext())
+            if has_continuation:
+                display_text = _resolve_continuation_text(
+                    elem, continuation_index, source_path
+                )
+            else:
+                display_text = "".join(elem.itertext())
             try:
                 value_raw = registry.apply(format_attr, display_text)
             except ValueError as exc:
@@ -681,12 +833,21 @@ def _process_non_numeric(
                 )
                 return None
         else:
-            # format なし: テキスト連結
-            text_content = "".join(elem.itertext())
+            # format なし: テキスト連結（continuation 対応）
+            if has_continuation:
+                text_content = _resolve_continuation_text(
+                    elem, continuation_index, source_path
+                )
+            else:
+                text_content = "".join(elem.itertext())
             value_raw = text_content if text_content != "" else None
 
-        # value_inner_xml: 子要素がある場合
-        if any(isinstance(child.tag, str) for child in elem):
+        # value_inner_xml: 子要素がある場合（continuation 対応）
+        if has_continuation:
+            value_inner_xml = _resolve_continuation_inner_xml(
+                elem, continuation_index, source_path
+            )
+        elif any(isinstance(child.tag, str) for child in elem):
             inner_xml = _extract_inner_xml(elem)
             value_inner_xml = inner_xml if inner_xml != "" else None
         else:
