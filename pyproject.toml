@@ -1,0 +1,88 @@
+[project]
+name = "xbrl-core"
+dynamic = ["version"]
+description = "Lightweight XBRL 2.1 / iXBRL 1.1 parser and structured data extraction library"
+readme = "README.md"
+license = {text = "AGPL-3.0-or-later"}
+authors = [
+    {name = "nezow"},
+]
+keywords = ["xbrl", "ixbrl", "xbrl-parser", "financial", "sec", "edinet", "tdnet"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial",
+    "Topic :: Text Processing :: Markup :: XML",
+    "Typing :: Typed",
+]
+requires-python = ">=3.12"
+dependencies = [
+    "lxml>=5.0",
+]
+
+[project.optional-dependencies]
+analysis = [
+    "pandas>=2.0",
+    "pyarrow>=14.0",
+]
+display = [
+    "rich>=13.0",
+]
+excel = [
+    "pandas>=2.0",
+    "openpyxl>=3.0",
+]
+all = [
+    "xbrl-core[analysis,display,excel]",
+]
+
+[project.urls]
+Homepage = "https://github.com/youseiushida/xbrl-core"
+Repository = "https://github.com/youseiushida/xbrl-core"
+Issues = "https://github.com/youseiushida/xbrl-core"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.19",
+    "openpyxl>=3",
+    "pandas>=2.0",
+    "pyarrow>=14.0",
+    "pytest>=9.0",
+    "rich>=13.0",
+    "ruff>=0.15.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/xbrl_core/_version.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src/xbrl_core"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/xbrl_core"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: performance-sensitive tests",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "S", "B"]
+ignore = ["S320"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+check_untyped_defs = true
