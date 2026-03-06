@@ -116,6 +116,7 @@ class FootnoteMap:
 
 def _parse_single_link(
     root: etree._Element,
+    warning_class: type[Warning] = XbrlWarning,
 ) -> tuple[
     dict[str, list[Footnote]],
     list[Footnote],
@@ -132,7 +133,7 @@ def _parse_single_link(
         if not href.startswith("#"):
             warnings.warn(
                 f"脚注リンク: loc の href がフラグメント形式ではありません: '{href}'",
-                XbrlWarning,
+                warning_class,
                 stacklevel=3,
             )
             continue
@@ -141,7 +142,7 @@ def _parse_single_link(
         if not fact_id:
             warnings.warn(
                 "脚注リンク: loc の href が '#' のみで Fact ID が空です",
-                XbrlWarning,
+                warning_class,
                 stacklevel=3,
             )
             continue
@@ -160,7 +161,7 @@ def _parse_single_link(
         if not role:
             warnings.warn(
                 "脚注リンク: footnote に xlink:role が未設定のためスキップします",
-                XbrlWarning,
+                warning_class,
                 stacklevel=3,
             )
             continue
@@ -185,7 +186,7 @@ def _parse_single_link(
         if not from_label or not to_label:
             warnings.warn(
                 "脚注リンク: footnoteArc の from/to が未設定のためスキップします",
-                XbrlWarning,
+                warning_class,
                 stacklevel=3,
             )
             continue
@@ -194,7 +195,7 @@ def _parse_single_link(
         if not fact_ids:
             warnings.warn(
                 f"脚注リンク: loc ラベル '{from_label}' が見つかりません",
-                XbrlWarning,
+                warning_class,
                 stacklevel=3,
             )
             continue
@@ -203,7 +204,7 @@ def _parse_single_link(
         if footnote is None:
             warnings.warn(
                 f"脚注リンク: footnote ラベル '{to_label}' が見つかりません",
-                XbrlWarning,
+                warning_class,
                 stacklevel=3,
             )
             continue
@@ -226,11 +227,16 @@ def _parse_single_link(
 
 def parse_footnote_links(
     raw_links: Sequence[RawFootnoteLink],
+    *,
+    warning_class: type[Warning] = XbrlWarning,
+    error_class: type[XbrlParseError] = XbrlParseError,
 ) -> FootnoteMap:
     """RawFootnoteLink 群から FootnoteMap を構築する。
 
     Args:
         raw_links: ``ParsedXBRL.footnote_links``。
+        warning_class: 警告に使用するクラス。
+        error_class: エラーに使用するクラス。
 
     Returns:
         構築された FootnoteMap。
@@ -248,12 +254,12 @@ def parse_footnote_links(
         try:
             root = etree.fromstring(raw.xml.encode("utf-8"))  # noqa: S320
         except etree.XMLSyntaxError as e:
-            raise XbrlParseError(
+            raise error_class(
                 "XBRL_LINK_004",
                 "Failed to parse footnote link XML",
             ) from e
 
-        index_part, all_part = _parse_single_link(root)
+        index_part, all_part = _parse_single_link(root, warning_class)
 
         for fact_id, footnotes in index_part.items():
             merged_index[fact_id].extend(footnotes)

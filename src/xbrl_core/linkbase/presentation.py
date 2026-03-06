@@ -23,6 +23,7 @@ from lxml import etree
 
 from xbrl_core.errors import XbrlParseError, XbrlWarning
 from xbrl_core._linkbase_utils import (
+    ConceptExtractor,
     ROLE_TOTAL_LABEL,
     extract_concept_from_href as _extract_concept_from_href,
 )
@@ -197,12 +198,18 @@ def parse_presentation_linkbase(
     xml_bytes: bytes,
     *,
     source_path: str | None = None,
+    concept_extractor: ConceptExtractor = _extract_concept_from_href,
+    warning_class: type[Warning] = XbrlWarning,
+    error_class: type[XbrlParseError] = XbrlParseError,
 ) -> dict[str, PresentationTree]:
     """Presentation Linkbase XML をパースし、role URI ごとのツリーを返す。
 
     Args:
         xml_bytes: linkbase XML のバイト列。
         source_path: エラーメッセージ用のソースファイルパス。
+        concept_extractor: href から concept 名を抽出する関数。
+        warning_class: 警告に使用するクラス。
+        error_class: エラーに使用するクラス。
 
     Returns:
         role URI をキー、PresentationTree を値とする辞書。
@@ -215,13 +222,13 @@ def parse_presentation_linkbase(
     try:
         root = etree.fromstring(xml_bytes)  # noqa: S320
     except etree.XMLSyntaxError as exc:
-        raise XbrlParseError(
+        raise error_class(
             "XBRL_LINK_001",
             f"Failed to parse Presentation Linkbase XML: {source_label}: {exc}",
             source=source_label,
         ) from exc
 
-    return _parse_links(root, source_label)
+    return _parse_links(root, source_label, concept_extractor, warning_class)
 
 
 def merge_presentation_trees(
@@ -277,6 +284,8 @@ def merge_presentation_trees(
 def _parse_links(
     root: etree._Element,
     source_label: str,
+    concept_extractor: ConceptExtractor = _extract_concept_from_href,
+    warning_class: type[Warning] = XbrlWarning,
 ) -> dict[str, PresentationTree]:
     """XML ルートから presentationLink を解析する。"""
     result: dict[str, PresentationTree] = {}
@@ -286,7 +295,7 @@ def _parse_links(
         if not role_uri:
             warnings.warn(
                 f"presentationLink に xlink:role がありません: {source_label}",
-                XbrlWarning,
+                warning_class,
                 stacklevel=4,
             )
             continue
@@ -302,16 +311,16 @@ def _parse_links(
                 warnings.warn(
                     f"loc 要素に xlink:href がありません (label={label!r}): "
                     f"{source_label}",
-                    XbrlWarning,
+                    warning_class,
                     stacklevel=4,
                 )
                 continue
-            concept = _extract_concept_from_href(href)
+            concept = concept_extractor(href)
             if concept is None:
                 warnings.warn(
                     f"loc の href からコンセプト名を抽出できません "
                     f"(href={href!r}): {source_label}",
-                    XbrlWarning,
+                    warning_class,
                     stacklevel=4,
                 )
                 continue
@@ -325,7 +334,7 @@ def _parse_links(
             if not from_label or not to_label:
                 continue
 
-            order = _parse_order(arc_elem.get("order"), source_label)
+            order = _parse_order(arc_elem.get("order"), source_label, warning_class)
             preferred_label = arc_elem.get("preferredLabel")
 
             arcs.append(
@@ -338,18 +347,22 @@ def _parse_links(
             )
 
         # ツリー構築
-        tree = _build_tree(arcs, loc_map, role_uri)
+        tree = _build_tree(arcs, loc_map, role_uri, warning_class)
         result[role_uri] = tree
 
     return result
 
 
-def _parse_order(raw: str | None, source_label: str) -> float:
+def _parse_order(
+    raw: str | None,
+    source_label: str,
+    warning_class: type[Warning] = XbrlWarning,
+) -> float:
     """order 属性値をパースする。"""
     if raw is None:
         warnings.warn(
             f"presentationArc に order 属性がありません: {source_label}",
-            XbrlWarning,
+            warning_class,
             stacklevel=4,
         )
         return 0.0
@@ -358,7 +371,7 @@ def _parse_order(raw: str | None, source_label: str) -> float:
     except (ValueError, TypeError):
         warnings.warn(
             f"order 属性を数値に変換できません (order={raw!r}): {source_label}",
-            XbrlWarning,
+            warning_class,
             stacklevel=4,
         )
         return 0.0
@@ -368,6 +381,7 @@ def _build_tree(
     arcs: list[_RawArc],
     loc_map: dict[str, _LocInfo],
     role_uri: str,
+    warning_class: type[Warning] = XbrlWarning,
 ) -> PresentationTree:
     """arc と loc 情報からツリーを構築する。"""
     if not arcs:
@@ -412,7 +426,7 @@ def _build_tree(
             warnings.warn(
                 f"Presentation ツリーに循環参照があります: "
                 f"concept={cycle_name!r}, role_uri={role_uri!r}",
-                XbrlWarning,
+                warning_class,
                 stacklevel=4,
             )
             return None

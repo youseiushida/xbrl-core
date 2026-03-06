@@ -20,7 +20,10 @@ from dataclasses import dataclass
 from lxml import etree
 
 from xbrl_core.errors import XbrlParseError
-from xbrl_core._linkbase_utils import extract_concept_from_href as _extract_concept_from_href
+from xbrl_core._linkbase_utils import (
+    ConceptExtractor,
+    extract_concept_from_href as _extract_concept_from_href,
+)
 from xbrl_core._namespaces import NS_LINK, NS_XLINK
 
 logger = logging.getLogger(__name__)
@@ -67,12 +70,16 @@ def parse_reference_linkbase(
     xml_bytes: bytes,
     *,
     source_path: str | None = None,
+    concept_extractor: ConceptExtractor = _extract_concept_from_href,
+    error_class: type[XbrlParseError] = XbrlParseError,
 ) -> tuple[ReferenceInfo, ...]:
     """Reference Linkbase XML をパースし、ReferenceInfo のタプルを返す。
 
     Args:
         xml_bytes: ``_ref.xml`` のバイト列。
         source_path: エラーメッセージ用のソースファイルパス。
+        concept_extractor: href から concept 名を抽出する関数。
+        error_class: エラーに使用するクラス。
 
     Returns:
         ReferenceInfo のタプル。
@@ -84,19 +91,22 @@ def parse_reference_linkbase(
         root = etree.fromstring(xml_bytes)  # noqa: S320
     except etree.XMLSyntaxError as exc:
         source_label = source_path or "<bytes>"
-        raise XbrlParseError(
+        raise error_class(
             "XBRL_LINK_006",
             f"Failed to parse Reference Linkbase XML: {source_label}: {exc}",
             source=source_label,
         ) from exc
 
-    return _parse_reference_tree(root)
+    return _parse_reference_tree(root, concept_extractor)
 
 
 # ========== 内部実装 ==========
 
 
-def _parse_reference_tree(root: etree._Element) -> tuple[ReferenceInfo, ...]:
+def _parse_reference_tree(
+    root: etree._Element,
+    concept_extractor: ConceptExtractor = _extract_concept_from_href,
+) -> tuple[ReferenceInfo, ...]:
     """パース済みの XML ルートから参照情報群を構築する。"""
     attr_xlink_label = f"{{{NS_XLINK}}}label"
     attr_xlink_href = f"{{{NS_XLINK}}}href"
@@ -114,7 +124,7 @@ def _parse_reference_tree(root: etree._Element) -> tuple[ReferenceInfo, ...]:
         href = loc.get(attr_xlink_href)
         if key is None or href is None:
             continue
-        concept = _extract_concept_from_href(href)
+        concept = concept_extractor(href)
         if concept is not None:
             loc_map[key] = (concept, href)
 

@@ -25,7 +25,10 @@ from typing import Literal
 from lxml import etree
 
 from xbrl_core.errors import XbrlParseError, XbrlWarning
-from xbrl_core._linkbase_utils import extract_concept_from_href as _extract_concept_from_href
+from xbrl_core._linkbase_utils import (
+    ConceptExtractor,
+    extract_concept_from_href as _extract_concept_from_href,
+)
 from xbrl_core._namespaces import NS_LINK, NS_XLINK
 
 logger = logging.getLogger(__name__)
@@ -249,12 +252,18 @@ def parse_calculation_linkbase(
     xml_bytes: bytes,
     *,
     source_path: str | None = None,
+    concept_extractor: ConceptExtractor = _extract_concept_from_href,
+    warning_class: type[Warning] = XbrlWarning,
+    error_class: type[XbrlParseError] = XbrlParseError,
 ) -> CalculationLinkbase:
     """Calculation Linkbase の XML bytes をパースする。
 
     Args:
         xml_bytes: ``_cal.xml`` の bytes。
         source_path: エラーメッセージに含めるソースパス（任意）。
+        concept_extractor: href から concept 名を抽出する関数。
+        warning_class: 警告に使用するクラス。
+        error_class: エラーに使用するクラス。
 
     Returns:
         パース結果の CalculationLinkbase。
@@ -266,7 +275,7 @@ def parse_calculation_linkbase(
         root = etree.fromstring(xml_bytes)  # noqa: S320
     except etree.XMLSyntaxError as e:
         path_info = f": {source_path}" if source_path else ""
-        raise XbrlParseError(
+        raise error_class(
             "XBRL_LINK_002",
             f"Failed to parse Calculation Linkbase XML{path_info}",
             source=source_path,
@@ -284,7 +293,7 @@ def parse_calculation_linkbase(
         if not role_uri:
             warnings.warn(
                 "計算リンク: xlink:role が未設定のためスキップします",
-                XbrlWarning,
+                warning_class,
                 stacklevel=2,
             )
             continue
@@ -300,16 +309,16 @@ def parse_calculation_linkbase(
             if "#" not in href:
                 warnings.warn(
                     f"計算リンク: loc の href にフラグメントがありません: '{href}'",
-                    XbrlWarning,
+                    warning_class,
                     stacklevel=2,
                 )
                 continue
 
-            concept = _extract_concept_from_href(href)
+            concept = concept_extractor(href)
             if concept is None:
                 warnings.warn(
                     f"計算リンク: loc の href からコンセプト名を抽出できません: '{href}'",
-                    XbrlWarning,
+                    warning_class,
                     stacklevel=2,
                 )
                 continue
@@ -329,7 +338,7 @@ def parse_calculation_linkbase(
             if arcrole != ARCROLE_SUMMATION:
                 warnings.warn(
                     f"計算リンク: 未知の arcrole '{arcrole}' をスキップします",
-                    XbrlWarning,
+                    warning_class,
                     stacklevel=2,
                 )
                 continue
@@ -342,14 +351,14 @@ def parse_calculation_linkbase(
             if from_label not in loc_map:
                 warnings.warn(
                     f"計算リンク: 不明なロケーター参照 '{from_label}' をスキップします",
-                    XbrlWarning,
+                    warning_class,
                     stacklevel=2,
                 )
                 continue
             if to_label not in loc_map:
                 warnings.warn(
                     f"計算リンク: 不明なロケーター参照 '{to_label}' をスキップします",
-                    XbrlWarning,
+                    warning_class,
                     stacklevel=2,
                 )
                 continue
@@ -361,7 +370,7 @@ def parse_calculation_linkbase(
             if weight_str is None:
                 warnings.warn(
                     "計算リンク: weight 属性が未設定のためスキップします",
-                    XbrlWarning,
+                    warning_class,
                     stacklevel=2,
                 )
                 continue
@@ -371,7 +380,7 @@ def parse_calculation_linkbase(
             except ValueError:
                 warnings.warn(
                     f"計算リンク: weight 値 '{weight_str}' が不正なためスキップします",
-                    XbrlWarning,
+                    warning_class,
                     stacklevel=2,
                 )
                 continue
@@ -380,7 +389,7 @@ def parse_calculation_linkbase(
                 warnings.warn(
                     f"計算リンク: weight 値 '{weight_str}' は 1 または -1 "
                     f"でないためスキップします",
-                    XbrlWarning,
+                    warning_class,
                     stacklevel=2,
                 )
                 continue
@@ -396,7 +405,7 @@ def parse_calculation_linkbase(
                     warnings.warn(
                         f"計算リンク: order 値 '{order_str}' が不正です。"
                         f"0.0 を使用します",
-                        XbrlWarning,
+                        warning_class,
                         stacklevel=2,
                     )
             else:

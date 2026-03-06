@@ -5,6 +5,7 @@ XBRL 2.1 インスタンスのパース、Context/Unit の構造化、
 """
 
 from xbrl_core._version import __version__
+from xbrl_core._linkbase_utils import ConceptExtractor
 from xbrl_core.errors import XbrlError, XbrlParseError, XbrlValidationError, XbrlWarning
 from xbrl_core.parser import ParsedXBRL, RawFact, RawContext, RawUnit, parse_xbrl_facts
 from xbrl_core.periods import InstantPeriod, DurationPeriod, Period
@@ -98,6 +99,8 @@ from xbrl_core.dataframe.export import to_csv, to_parquet, to_excel
 
 __all__ = [
     "__version__",
+    # customization
+    "ConceptExtractor",
     # errors
     "XbrlError",
     "XbrlParseError",

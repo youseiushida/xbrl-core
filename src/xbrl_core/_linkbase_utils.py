@@ -6,6 +6,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+
+ConceptExtractor = Callable[[str], str | None]
+"""href 文字列から concept ローカル名を抽出するコールバック型。"""
 
 # ============================================================
 # Label role URI constants

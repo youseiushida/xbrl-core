@@ -439,6 +439,51 @@ except XbrlParseError as e:
 
 `XbrlWarning` (a `UserWarning` subclass) is emitted for non-fatal issues.
 
+### Customizing Error / Warning Classes
+
+All linkbase parsers and `structure_units()` accept optional `error_class` and `warning_class` parameters. This allows downstream libraries to substitute their own exception and warning types — useful when wrapping xbrl-core in a domain-specific package (e.g. an EDINET library).
+
+```python
+from xbrl_core import XbrlParseError, XbrlWarning, parse_calculation_linkbase
+
+class EdinetParseError(XbrlParseError):
+    """EDINET-specific parse error."""
+
+class EdinetWarning(UserWarning):
+    """EDINET-specific warning."""
+
+lb = parse_calculation_linkbase(
+    xml_bytes,
+    error_class=EdinetParseError,
+    warning_class=EdinetWarning,
+)
+```
+
+Supported by: `parse_calculation_linkbase`, `parse_definition_linkbase`, `parse_presentation_linkbase`, `parse_label_linkbase`, `parse_reference_linkbase` (`error_class` only), `parse_footnote_links`, `structure_units`.
+
+### Customizing Concept Extraction
+
+Linkbase parsers extract concept local names from `xlink:href` fragments. The default logic handles standard XBRL taxonomy patterns (`{prefix}_{YYYY-MM-DD}.xsd#prefix_ConceptName`), but jurisdiction-specific taxonomies may use different naming conventions.
+
+All linkbase parsers accept a `concept_extractor` parameter (`Callable[[str], str | None]`) to override this logic:
+
+```python
+import re
+from xbrl_core import ConceptExtractor, parse_label_linkbase
+
+def edinet_concept_extractor(href: str) -> str | None:
+    """EDINET Strategy 2: extract local name by backward _[A-Z] scan."""
+    if "#" not in href:
+        return None
+    fragment = href.rsplit("#", 1)[1]
+    m = re.search(r"_([A-Z][A-Za-z0-9]*)$", fragment)
+    return m.group(1) if m else fragment
+
+labels = parse_label_linkbase(xml_bytes, concept_extractor=edinet_concept_extractor)
+```
+
+Supported by: `parse_calculation_linkbase`, `parse_definition_linkbase`, `parse_presentation_linkbase`, `parse_label_linkbase`, `parse_reference_linkbase`.
+
 ## Requirements
 
 Python 3.12+. The only required dependency is `lxml >= 5.0`.

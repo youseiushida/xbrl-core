@@ -147,11 +147,16 @@ class StructuredUnit:
 
 def structure_units(
     raw_units: Sequence[RawUnit],
+    *,
+    warning_class: type[Warning] = XbrlWarning,
+    error_class: type[XbrlParseError] = XbrlParseError,
 ) -> dict[str, StructuredUnit]:
     """RawUnit のシーケンスを構造化して辞書で返す。
 
     Args:
         raw_units: ``parse_xbrl_facts()`` が抽出した RawUnit のシーケンス。
+        warning_class: 警告に使用するクラス。
+        error_class: エラーに使用するクラス。
 
     Returns:
         unit_id をキー、StructuredUnit を値とする辞書。
@@ -169,7 +174,7 @@ def structure_units(
                 raw.source_line,
             )
             continue
-        structured = _parse_single_unit(raw)
+        structured = _parse_single_unit(raw, warning_class, error_class)
         if raw.unit_id in result:
             logger.debug(
                 "Duplicate unit_id=%r detected, overwriting",
@@ -184,13 +189,17 @@ def structure_units(
 # ---------------------------------------------------------------------------
 
 
-def _parse_single_unit(raw: RawUnit) -> StructuredUnit:
+def _parse_single_unit(
+    raw: RawUnit,
+    warning_class: type[Warning] = XbrlWarning,
+    error_class: type[XbrlParseError] = XbrlParseError,
+) -> StructuredUnit:
     """1 つの RawUnit を StructuredUnit に変換する。"""
     uid = raw.unit_id or "(unknown)"
     try:
         elem = etree.fromstring(raw.xml.encode("utf-8"))  # noqa: S320
     except etree.XMLSyntaxError as exc:
-        raise XbrlParseError(
+        raise error_class(
             "XBRL_UNIT_001",
             f"Failed to parse unit XML (unit_id={uid!r})",
             unit_id=uid,
@@ -201,9 +210,9 @@ def _parse_single_unit(raw: RawUnit) -> StructuredUnit:
 
     divide_elem = elem.find(f"{{{NS_XBRLI}}}divide")
     if divide_elem is not None:
-        measure = _parse_divide(divide_elem, resolved_nsmap, uid)
+        measure = _parse_divide(divide_elem, resolved_nsmap, uid, warning_class, error_class)
     else:
-        measure = _parse_simple_measure(elem, resolved_nsmap, uid)
+        measure = _parse_simple_measure(elem, resolved_nsmap, uid, warning_class, error_class)
 
     return StructuredUnit(
         unit_id=uid,
@@ -216,11 +225,13 @@ def _parse_simple_measure(
     parent: etree._Element,
     nsmap: dict[str, str],
     uid: str,
+    warning_class: type[Warning] = XbrlWarning,
+    error_class: type[XbrlParseError] = XbrlParseError,
 ) -> SimpleMeasure:
     """parent 配下の measure 要素をパースして SimpleMeasure を返す。"""
     measures = parent.findall(f"{{{NS_XBRLI}}}measure")
     if not measures:
-        raise XbrlParseError(
+        raise error_class(
             "XBRL_UNIT_002",
             f"No measure element found (unit_id={uid!r})",
             unit_id=uid,
@@ -230,22 +241,24 @@ def _parse_simple_measure(
         warnings.warn(
             f"Multiple measure elements detected, using first one "
             f"(unit_id={uid!r}, count={len(measures)})",
-            XbrlWarning,
+            warning_class,
             stacklevel=4,
         )
 
-    return _resolve_measure_text(measures[0], nsmap, uid)
+    return _resolve_measure_text(measures[0], nsmap, uid, warning_class, error_class)
 
 
 def _parse_divide(
     divide_elem: etree._Element,
     nsmap: dict[str, str],
     uid: str,
+    warning_class: type[Warning] = XbrlWarning,
+    error_class: type[XbrlParseError] = XbrlParseError,
 ) -> DivideMeasure:
     """divide 要素をパースして DivideMeasure を返す。"""
     numerator_elem = divide_elem.find(f"{{{NS_XBRLI}}}unitNumerator")
     if numerator_elem is None:
-        raise XbrlParseError(
+        raise error_class(
             "XBRL_UNIT_003",
             f"divide missing unitNumerator (unit_id={uid!r})",
             unit_id=uid,
@@ -253,14 +266,14 @@ def _parse_divide(
 
     denominator_elem = divide_elem.find(f"{{{NS_XBRLI}}}unitDenominator")
     if denominator_elem is None:
-        raise XbrlParseError(
+        raise error_class(
             "XBRL_UNIT_004",
             f"divide missing unitDenominator (unit_id={uid!r})",
             unit_id=uid,
         )
 
-    numerator = _parse_simple_measure(numerator_elem, nsmap, uid)
-    denominator = _parse_simple_measure(denominator_elem, nsmap, uid)
+    numerator = _parse_simple_measure(numerator_elem, nsmap, uid, warning_class, error_class)
+    denominator = _parse_simple_measure(denominator_elem, nsmap, uid, warning_class, error_class)
 
     return DivideMeasure(numerator=numerator, denominator=denominator)
 
@@ -269,11 +282,13 @@ def _resolve_measure_text(
     measure_elem: etree._Element,
     nsmap: dict[str, str],
     uid: str,
+    warning_class: type[Warning] = XbrlWarning,
+    error_class: type[XbrlParseError] = XbrlParseError,
 ) -> SimpleMeasure:
     """measure 要素のテキストを解析して SimpleMeasure を返す。"""
     text = measure_elem.text
     if text is None or text.strip() == "":
-        raise XbrlParseError(
+        raise error_class(
             "XBRL_UNIT_005",
             f"Measure element has empty text (unit_id={uid!r})",
             unit_id=uid,
@@ -284,7 +299,7 @@ def _resolve_measure_text(
     if ":" not in raw_text:
         warnings.warn(
             f"Measure has no prefix (unit_id={uid!r})",
-            XbrlWarning,
+            warning_class,
             stacklevel=4,
         )
         return SimpleMeasure(
@@ -299,7 +314,7 @@ def _resolve_measure_text(
         warnings.warn(
             f"Measure prefix is undefined, keeping raw_text "
             f"(prefix={prefix!r}, unit_id={uid!r})",
-            XbrlWarning,
+            warning_class,
             stacklevel=4,
         )
         return SimpleMeasure(
