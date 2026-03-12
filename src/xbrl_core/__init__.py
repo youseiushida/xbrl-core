@@ -5,7 +5,12 @@ XBRL 2.1 インスタンスのパース、Context/Unit の構造化、
 """
 
 from xbrl_core._version import __version__
-from xbrl_core._linkbase_utils import ConceptExtractor
+from xbrl_core._linkbase_utils import (
+    ConceptExtractor,
+    build_namespace_map,
+    build_namespace_map_from_elements,
+    resolve_href_namespace,
+)
 from xbrl_core.errors import XbrlError, XbrlParseError, XbrlValidationError, XbrlWarning
 from xbrl_core.parser import ParsedXBRL, RawFact, RawContext, RawUnit, parse_xbrl_facts
 from xbrl_core.periods import InstantPeriod, DurationPeriod, Period
@@ -33,14 +38,21 @@ from xbrl_core.linkbase.presentation import (
     merge_presentation_trees,
 )
 from xbrl_core.linkbase.calculation import (
+    ARCROLE_SUMMATION,
     CalculationArc,
     CalculationTree,
     CalculationLinkbase,
     parse_calculation_linkbase,
 )
 from xbrl_core.linkbase.definition import (
+    ARCROLE_ALL,
+    ARCROLE_HYPERCUBE_DIMENSION,
+    ARCROLE_DIMENSION_DOMAIN,
+    ARCROLE_DIMENSION_DEFAULT,
+    ARCROLE_DOMAIN_MEMBER,
     DefinitionArc,
     DefinitionTree,
+    DefinitionLinkbase,
     HypercubeInfo,
     AxisInfo,
     MemberNode,
@@ -101,6 +113,10 @@ __all__ = [
     "__version__",
     # customization
     "ConceptExtractor",
+    # namespace resolution
+    "build_namespace_map",
+    "build_namespace_map_from_elements",
+    "resolve_href_namespace",
     # errors
     "XbrlError",
     "XbrlParseError",
@@ -140,13 +156,20 @@ __all__ = [
     "parse_presentation_linkbase",
     "merge_presentation_trees",
     # linkbase - calculation
+    "ARCROLE_SUMMATION",
     "CalculationArc",
     "CalculationTree",
     "CalculationLinkbase",
     "parse_calculation_linkbase",
     # linkbase - definition
+    "ARCROLE_ALL",
+    "ARCROLE_HYPERCUBE_DIMENSION",
+    "ARCROLE_DIMENSION_DOMAIN",
+    "ARCROLE_DIMENSION_DEFAULT",
+    "ARCROLE_DOMAIN_MEMBER",
     "DefinitionArc",
     "DefinitionTree",
+    "DefinitionLinkbase",
     "HypercubeInfo",
     "AxisInfo",
     "MemberNode",

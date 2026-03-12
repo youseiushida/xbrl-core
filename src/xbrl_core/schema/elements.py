@@ -39,6 +39,7 @@ class ElementDefinition:
 
     Attributes:
         name: 要素名（ローカル名）。
+        namespace_uri: スキーマの ``targetNamespace`` URI。
         type_name: ``type`` 属性値（例: ``"xbrli:monetaryItemType"``）。
         period_type: ``xbrli:periodType`` 属性値（``"instant"`` | ``"duration"``）。
         balance: ``xbrli:balance`` 属性値（``"debit"`` | ``"credit"``）。
@@ -48,6 +49,7 @@ class ElementDefinition:
     """
 
     name: str
+    namespace_uri: str
     type_name: str | None
     period_type: str | None
     balance: str | None
@@ -86,6 +88,8 @@ def parse_xsd_elements(
             source=source_label,
         ) from exc
 
+    target_namespace = root.get("targetNamespace", "")
+
     result: dict[str, ElementDefinition] = {}
     tag_element = f"{{{_NS_XS}}}element"
     attr_period_type = f"{{{_NS_XBRLI}}}periodType"
@@ -107,6 +111,7 @@ def parse_xsd_elements(
 
         result[name] = ElementDefinition(
             name=name,
+            namespace_uri=target_namespace,
             type_name=type_name,
             period_type=period_type,
             balance=balance,

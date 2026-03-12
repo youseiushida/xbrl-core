@@ -10,7 +10,11 @@ from xbrl_core._linkbase_utils import (
     ROLE_PERIOD_END_LABEL,
     ROLE_NEGATED_LABEL,
     extract_concept_from_href,
+    build_namespace_map,
+    build_namespace_map_from_elements,
+    resolve_href_namespace,
 )
+from xbrl_core.schema.elements import ElementDefinition
 
 
 class TestRoleConstants:
@@ -60,3 +64,86 @@ class TestExtractConceptFromHref:
         result = extract_concept_from_href(href)
         # Strategy 2 (backward scan) is not in xbrl_core, so full fragment is returned
         assert result == "jpcrp030000-asr_E02144-000_CustomExpense"
+
+
+class TestBuildNamespaceMap:
+    """build_namespace_map のテスト。"""
+
+    def test_basic(self):
+        sources = {
+            "jppfs_cor_2025-11-01.xsd": b"""\
+<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            targetNamespace="http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2025-11-01/jppfs_cor">
+</xsd:schema>""",
+        }
+        ns_map = build_namespace_map(sources)
+        assert ns_map == {
+            "jppfs_cor_2025-11-01.xsd": "http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2025-11-01/jppfs_cor",
+        }
+
+    def test_no_target_namespace(self):
+        sources = {
+            "no_ns.xsd": b"""\
+<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+</xsd:schema>""",
+        }
+        ns_map = build_namespace_map(sources)
+        assert ns_map == {}
+
+    def test_malformed_xml(self):
+        sources = {"bad.xsd": b"<not valid xml"}
+        ns_map = build_namespace_map(sources)
+        assert ns_map == {}
+
+
+class TestBuildNamespaceMapFromElements:
+    """build_namespace_map_from_elements のテスト。"""
+
+    def test_basic(self):
+        elem = ElementDefinition(
+            name="NetSales",
+            namespace_uri="http://example.com/ns",
+            type_name="xbrli:monetaryItemType",
+            period_type="duration",
+            balance="credit",
+            abstract=False,
+            substitution_group="xbrli:item",
+            nillable=True,
+        )
+        schemas = {"test.xsd": {"NetSales": elem}}
+        ns_map = build_namespace_map_from_elements(schemas)
+        assert ns_map == {"test.xsd": "http://example.com/ns"}
+
+    def test_empty_schema_skipped(self):
+        schemas: dict[str, dict[str, ElementDefinition]] = {"empty.xsd": {}}
+        ns_map = build_namespace_map_from_elements(schemas)
+        assert ns_map == {}
+
+
+class TestResolveHrefNamespace:
+    """resolve_href_namespace のテスト。"""
+
+    def test_standard_taxonomy(self):
+        ns_map = {
+            "jppfs_cor_2025-11-01.xsd": "http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2025-11-01/jppfs_cor",
+        }
+        href = "../jppfs_cor_2025-11-01.xsd#jppfs_cor_NetSales"
+        result = resolve_href_namespace(href, ns_map)
+        assert result == (
+            "http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2025-11-01/jppfs_cor",
+            "NetSales",
+        )
+
+    def test_no_fragment(self):
+        ns_map = {"test.xsd": "http://example.com/ns"}
+        assert resolve_href_namespace("test.xsd", ns_map) is None
+
+    def test_unknown_xsd(self):
+        ns_map = {"known.xsd": "http://example.com/ns"}
+        assert resolve_href_namespace("unknown.xsd#Foo", ns_map) is None
+
+    def test_empty_fragment(self):
+        ns_map = {"test.xsd": "http://example.com/ns"}
+        assert resolve_href_namespace("test.xsd#", ns_map) is None

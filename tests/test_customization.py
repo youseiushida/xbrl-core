@@ -188,11 +188,11 @@ class TestConceptExtractorCustomization:
         from xbrl_core.linkbase.definition import parse_definition_linkbase
 
         xml = (FIXTURE_DEF / "simple_bs.xml").read_bytes()
-        trees = parse_definition_linkbase(xml)
-        assert len(trees) >= 1
+        lb = parse_definition_linkbase(xml)
+        assert len(lb.trees) >= 1
 
-        trees2 = parse_definition_linkbase(xml, concept_extractor=custom_concept_extractor)
-        assert len(trees2) >= 1
+        lb2 = parse_definition_linkbase(xml, concept_extractor=custom_concept_extractor)
+        assert len(lb2.trees) >= 1
 
     def test_label_concept_extractor(self):
         from xbrl_core.linkbase.label import parse_label_linkbase

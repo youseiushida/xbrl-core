@@ -88,6 +88,7 @@ class TestElementDefinition:
     def test_fields(self):
         elem = ElementDefinition(
             name="NetSales",
+            namespace_uri="http://example.com/test",
             type_name="xbrli:monetaryItemType",
             period_type="duration",
             balance="credit",
@@ -96,6 +97,7 @@ class TestElementDefinition:
             nillable=True,
         )
         assert elem.name == "NetSales"
+        assert elem.namespace_uri == "http://example.com/test"
         assert elem.period_type == "duration"
         assert elem.balance == "credit"
         assert elem.abstract is False
@@ -104,6 +106,7 @@ class TestElementDefinition:
     def test_abstract(self):
         elem = ElementDefinition(
             name="AssetsAbstract",
+            namespace_uri="http://example.com/test",
             type_name="xbrli:stringItemType",
             period_type=None,
             balance=None,
@@ -112,6 +115,24 @@ class TestElementDefinition:
             nillable=False,
         )
         assert elem.abstract is True
+
+    def test_namespace_uri(self):
+        elements = parse_xsd_elements(TestParseXsdElements._SAMPLE_XSD)
+        for elem in elements.values():
+            assert elem.namespace_uri == "http://example.com/test"
+
+    def test_namespace_uri_missing(self):
+        xsd = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:xbrli="http://www.xbrl.org/2003/instance">
+  <xsd:element name="Foo"
+               type="xbrli:monetaryItemType"
+               substitutionGroup="xbrli:item"
+               xbrli:periodType="duration"
+               nillable="true"/>
+</xsd:schema>"""
+        elements = parse_xsd_elements(xsd)
+        assert elements["Foo"].namespace_uri == ""
 
 
 class TestSchemaResolver:

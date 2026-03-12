@@ -227,15 +227,19 @@ calc_lb.ancestors_of("NetSales", role_uri=role)  # root-ward chain
 ```python
 from xbrl_core import parse_definition_linkbase
 
-def_trees = parse_definition_linkbase(def_xml_bytes)
+def_lb = parse_definition_linkbase(def_xml_bytes)
 
-for role_uri, tree in def_trees.items():
+for role_uri in def_lb.role_uris:
+    tree = def_lb.get_tree(role_uri)
     for hc in tree.hypercubes:
         print(f"Table: {hc.table_concept}")
         for axis in hc.axes:
             print(f"  Axis: {axis.axis_concept}")
             if axis.domain:
                 print(f"  Domain: {axis.domain.concept}")
+
+def_lb.children_of("TableConcept", arcrole=ARCROLE_HYPERCUBE_DIMENSION)
+def_lb.parent_of("MemberConcept", arcrole=ARCROLE_DOMAIN_MEMBER)
 ```
 
 ### Label Linkbase

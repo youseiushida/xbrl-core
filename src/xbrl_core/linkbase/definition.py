@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from lxml import etree
 
@@ -22,12 +22,21 @@ from xbrl_core._namespaces import NS_LINK, NS_XBRLDT, NS_XLINK
 
 logger = logging.getLogger(__name__)
 
-# ---------- arcrole 定数（プライベート） ----------
-_ARCROLE_ALL = "http://xbrl.org/int/dim/arcrole/all"
-_ARCROLE_HYPERCUBE_DIMENSION = "http://xbrl.org/int/dim/arcrole/hypercube-dimension"
-_ARCROLE_DIMENSION_DOMAIN = "http://xbrl.org/int/dim/arcrole/dimension-domain"
-_ARCROLE_DIMENSION_DEFAULT = "http://xbrl.org/int/dim/arcrole/dimension-default"
-_ARCROLE_DOMAIN_MEMBER = "http://xbrl.org/int/dim/arcrole/domain-member"
+# ---------- arcrole 定数 ----------
+ARCROLE_ALL = "http://xbrl.org/int/dim/arcrole/all"
+"""``all`` arcrole URI。"""
+
+ARCROLE_HYPERCUBE_DIMENSION = "http://xbrl.org/int/dim/arcrole/hypercube-dimension"
+"""``hypercube-dimension`` arcrole URI。"""
+
+ARCROLE_DIMENSION_DOMAIN = "http://xbrl.org/int/dim/arcrole/dimension-domain"
+"""``dimension-domain`` arcrole URI。"""
+
+ARCROLE_DIMENSION_DEFAULT = "http://xbrl.org/int/dim/arcrole/dimension-default"
+"""``dimension-default`` arcrole URI。"""
+
+ARCROLE_DOMAIN_MEMBER = "http://xbrl.org/int/dim/arcrole/domain-member"
+"""``domain-member`` arcrole URI。"""
 
 # ========== データモデル ==========
 
@@ -153,6 +162,140 @@ class DefinitionTree:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class DefinitionLinkbase:
+    """定義リンクベースのパース結果全体。
+
+    Attributes:
+        source_path: ソースファイルパス（エラーメッセージ用）。
+        trees: role_uri → DefinitionTree の辞書。
+    """
+
+    source_path: str | None
+    trees: dict[str, DefinitionTree]
+    _children_index: dict[tuple[str, str], tuple[DefinitionArc, ...]] = field(
+        init=False, repr=False, compare=False,
+    )
+    _parent_index: dict[tuple[str, str], tuple[DefinitionArc, ...]] = field(
+        init=False, repr=False, compare=False,
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"DefinitionLinkbase(roles={len(self.trees)}, "
+            f"arcs={sum(len(t.arcs) for t in self.trees.values())})"
+        )
+
+    def __post_init__(self) -> None:
+        """内部インデックスを構築する。"""
+        object.__setattr__(self, "_children_index", self._build_children_index())
+        object.__setattr__(self, "_parent_index", self._build_parent_index())
+
+    def _build_children_index(
+        self,
+    ) -> dict[tuple[str, str], tuple[DefinitionArc, ...]]:
+        """子インデックスを構築する。"""
+        index: dict[tuple[str, str], list[DefinitionArc]] = {}
+        for tree in self.trees.values():
+            for arc in tree.arcs:
+                key = (tree.role_uri, arc.from_concept)
+                index.setdefault(key, []).append(arc)
+        return {
+            k: tuple(sorted(v, key=lambda a: a.order)) for k, v in index.items()
+        }
+
+    def _build_parent_index(
+        self,
+    ) -> dict[tuple[str, str], tuple[DefinitionArc, ...]]:
+        """親インデックスを構築する。"""
+        index: dict[tuple[str, str], list[DefinitionArc]] = {}
+        for tree in self.trees.values():
+            for arc in tree.arcs:
+                key = (tree.role_uri, arc.to_concept)
+                index.setdefault(key, []).append(arc)
+        return {k: tuple(v) for k, v in index.items()}
+
+    @property
+    def role_uris(self) -> tuple[str, ...]:
+        """全ロール URI のタプルを返す。"""
+        return tuple(self.trees.keys())
+
+    def get_tree(self, role_uri: str) -> DefinitionTree | None:
+        """指定ロールの定義ツリーを返す。
+
+        Args:
+            role_uri: ロール URI。
+
+        Returns:
+            DefinitionTree。存在しない場合は ``None``。
+        """
+        return self.trees.get(role_uri)
+
+    def children_of(
+        self,
+        parent: str,
+        *,
+        role_uri: str | None = None,
+        arcrole: str | None = None,
+    ) -> tuple[DefinitionArc, ...]:
+        """指定 concept の子アークを返す。
+
+        Args:
+            parent: 親 concept のローカル名。
+            role_uri: ロール URI。``None`` の場合は全ロールを横断する。
+            arcrole: arcrole URI でフィルタ。``None`` の場合はフィルタなし。
+
+        Returns:
+            子アークのタプル。
+        """
+        if role_uri is not None:
+            arcs = self._children_index.get((role_uri, parent), ())
+        else:
+            result: list[DefinitionArc] = []
+            for tree in self.trees.values():
+                result.extend(
+                    self._children_index.get((tree.role_uri, parent), ())
+                )
+            result.sort(key=lambda a: a.order)
+            arcs = tuple(result)
+
+        if arcrole is not None:
+            arcs = tuple(a for a in arcs if a.arcrole == arcrole)
+        return arcs
+
+    def parent_of(
+        self,
+        child: str,
+        *,
+        role_uri: str | None = None,
+        arcrole: str | None = None,
+    ) -> tuple[DefinitionArc, ...]:
+        """指定 concept の親アークを返す。
+
+        Args:
+            child: 子 concept のローカル名。
+            role_uri: ロール URI。``None`` の場合は全ロールを横断する。
+            arcrole: arcrole URI でフィルタ。``None`` の場合はフィルタなし。
+
+        Returns:
+            親アークのタプル。
+        """
+        if role_uri is not None:
+            arcs = self._parent_index.get((role_uri, child), ())
+        else:
+            result: list[DefinitionArc] = []
+            for tree in self.trees.values():
+                result.extend(
+                    self._parent_index.get((tree.role_uri, child), ())
+                )
+            result.sort(key=lambda a: a.order)
+            arcs = tuple(result)
+
+        if arcrole is not None:
+            arcs = tuple(a for a in arcs if a.arcrole == arcrole)
+        return arcs
+
+
 # ========== プライベートヘルパー ==========
 
 
@@ -170,7 +313,7 @@ def _build_member_tree(
         [
             a
             for a in arcs
-            if a.arcrole == _ARCROLE_DOMAIN_MEMBER and a.from_concept == concept
+            if a.arcrole == ARCROLE_DOMAIN_MEMBER and a.from_concept == concept
         ],
         key=lambda a: a.order,
     )
@@ -206,7 +349,7 @@ def _build_hypercubes(arcs: list[DefinitionArc]) -> list[HypercubeInfo]:
     hypercubes: list[HypercubeInfo] = []
 
     for arc in arcs:
-        if arc.arcrole != _ARCROLE_ALL:
+        if arc.arcrole != ARCROLE_ALL:
             continue
 
         heading = arc.from_concept
@@ -218,7 +361,7 @@ def _build_hypercubes(arcs: list[DefinitionArc]) -> list[HypercubeInfo]:
         axis_arcs = [
             a
             for a in arcs
-            if a.arcrole == _ARCROLE_HYPERCUBE_DIMENSION
+            if a.arcrole == ARCROLE_HYPERCUBE_DIMENSION
             and a.from_concept == table
         ]
 
@@ -230,7 +373,7 @@ def _build_hypercubes(arcs: list[DefinitionArc]) -> list[HypercubeInfo]:
             domain_arcs = [
                 a
                 for a in arcs
-                if a.arcrole == _ARCROLE_DIMENSION_DOMAIN
+                if a.arcrole == ARCROLE_DIMENSION_DOMAIN
                 and a.from_concept == axis_concept
             ]
             domain_node: MemberNode | None = None
@@ -247,7 +390,7 @@ def _build_hypercubes(arcs: list[DefinitionArc]) -> list[HypercubeInfo]:
             default_member: str | None = None
             for a in arcs:
                 if (
-                    a.arcrole == _ARCROLE_DIMENSION_DEFAULT
+                    a.arcrole == ARCROLE_DIMENSION_DEFAULT
                     and a.from_concept == axis_concept
                 ):
                     default_member = a.to_concept
@@ -268,7 +411,7 @@ def _build_hypercubes(arcs: list[DefinitionArc]) -> list[HypercubeInfo]:
         line_items_arcs = [
             a
             for a in arcs
-            if a.arcrole == _ARCROLE_DOMAIN_MEMBER
+            if a.arcrole == ARCROLE_DOMAIN_MEMBER
             and a.from_concept == heading
             and a.to_concept.endswith("LineItems")
         ]
@@ -302,7 +445,7 @@ def parse_definition_linkbase(
     concept_extractor: ConceptExtractor = _extract_concept_from_href,
     warning_class: type[Warning] = XbrlWarning,
     error_class: type[XbrlParseError] = XbrlParseError,
-) -> dict[str, DefinitionTree]:
+) -> DefinitionLinkbase:
     """Definition Linkbase の XML bytes をパースする。
 
     Args:
@@ -313,7 +456,7 @@ def parse_definition_linkbase(
         error_class: エラーに使用するクラス。
 
     Returns:
-        role_uri をキー、DefinitionTree を値とする辞書。
+        パース結果の DefinitionLinkbase。
 
     Raises:
         XbrlParseError: XML パースに失敗した場合。
@@ -408,7 +551,7 @@ def parse_definition_linkbase(
             # closed / contextElement は all arcrole のみ
             closed: bool | None = None
             context_element: str | None = None
-            if arcrole == _ARCROLE_ALL:
+            if arcrole == ARCROLE_ALL:
                 closed_str = arc_elem.get(f"{{{NS_XBRLDT}}}closed")
                 if closed_str is not None:
                     closed = closed_str in ("true", "1")
@@ -453,4 +596,4 @@ def parse_definition_linkbase(
         total_hc,
     )
 
-    return trees
+    return DefinitionLinkbase(source_path=source_path, trees=trees)
