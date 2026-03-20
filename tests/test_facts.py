@@ -81,6 +81,13 @@ class TestBuildLineItems:
         items = build_line_items([fact], ctx_map)
         assert items[0].value == "Test Corp"
 
+    def test_text_fact_value_raw_none_returns_empty(self):
+        """iXBRL 空要素で value_raw=None の場合、空文字を返す (GH bug report)。"""
+        fact = _make_raw_fact(unit_ref=None, decimals=None, value_raw=None)
+        ctx_map = _make_context_map()
+        items = build_line_items([fact], ctx_map)
+        assert items[0].value == ""
+
     def test_missing_context_raises(self):
         fact = _make_raw_fact(context_ref="missing")
         ctx_map = _make_context_map()

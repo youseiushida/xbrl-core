@@ -151,14 +151,7 @@ def _convert_value(fact: RawFact) -> Decimal | str | None:
     if fact.unit_ref is None:
         if fact.value_raw is not None:
             return fact.value_raw
-        if fact.value_inner_xml is not None:
-            return ""
-        raise XbrlParseError(
-            "XBRL_PARSE_011",
-            f"Fact '{fact.local_name}' (line {fact.source_line}): "
-            f"non-nil text fact has value_raw=None",
-            concept=fact.local_name,
-        )
+        return ""
 
     if fact.value_raw is None:
         raise XbrlParseError(
